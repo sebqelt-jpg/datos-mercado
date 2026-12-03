@@ -1,0 +1,44 @@
+name: Actualizar datos de mercado
+on:
+  workflow_dispatch:
+  schedule:
+    # Lun-Vie. Nueva York 14:25 = 18:25 UTC (verano EDT) / 19:25 UTC (invierno EST); cierre 16:00 = 20:00/21:00 UTC.
+    # Varias corridas antes de las 14:25 NY para cubrir ambos horarios y atrasos de GitHub; una después del cierre.
+    - cron: "17 16 * * 1-5"   # 12:17 EDT / 11:17 EST
+    - cron: "47 16 * * 1-5"
+    - cron: "17 17 * * 1-5"   # 13:17 EDT / 12:17 EST
+    - cron: "47 17 * * 1-5"
+    - cron: "17 18 * * 1-5"   # 14:17 EDT / 13:17 EST
+    - cron: "42 18 * * 1-5"   # 14:42 EDT -> ya listo para 14:25? (refuerzo)
+    - cron: "17 19 * * 1-5"   # 14:17 EST / 15:17 EDT
+    - cron: "47 19 * * 1-5"
+    - cron: "37 20 * * 1-5"   # post-cierre EDT (16:37) / 15:37 EST
+    - cron: "37 21 * * 1-5"   # post-cierre EST (16:37)
+permissions:
+  contents: write
+concurrency:
+  group: datos
+  cancel-in-progress: false
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - name: Generar datos.json
+        run: python fetch.py --salida datos.json
+      - name: Commit si cambió
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add datos.json
+          git diff --cached --quiet && echo "sin cambios" && exit 0
+          git commit -m "datos: actualización $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase origin "${GITHUB_REF_NAME}" || true
+          git push

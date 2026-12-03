@@ -1,0 +1,8 @@
+portafolio.json
+portafolio_privado.json
+portafolio.csv
+datos_privado.json
+*.tmp
+__pycache__/
+.pytest_cache/
+.claude/settings.local.json

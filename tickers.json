@@ -1,0 +1,13 @@
+{
+ "categorias": [
+  {"id":"nucleo","nombre":"Núcleo","tickers":{"VOO":"Vanguard S&P 500 ETF","VT":"Vanguard Total World ETF","VTI":"Vanguard Total Stock Market ETF"}},
+  {"id":"energia","nombre":"Energía tradicional","tickers":{"XLE":"Energy Select Sector SPDR","VDE":"Vanguard Energy ETF","XOM":"Exxon Mobil","CVX":"Chevron"}},
+  {"id":"nuclear","nombre":"Nuclear y uranio","tickers":{"URA":"Global X Uranium ETF","CCJ":"Cameco","BWXT":"BWX Technologies","CEG":"Constellation Energy","VST":"Vistra","SMR":"NuScale Power","OKLO":"Oklo"}},
+  {"id":"electricas","nombre":"Eléctricas","tickers":{"XLU":"Utilities Select Sector SPDR","NEE":"NextEra Energy","DUK":"Duke Energy","SO":"Southern Company"}},
+  {"id":"renovables","nombre":"Renovables","tickers":{"ICLN":"iShares Global Clean Energy","FSLR":"First Solar"}},
+  {"id":"tecnologia","nombre":"Tecnología e IA","tickers":{"NVDA":"NVIDIA","MSFT":"Microsoft","GOOGL":"Alphabet","AVGO":"Broadcom","SMH":"VanEck Semiconductor ETF"}},
+  {"id":"diversificadores","nombre":"Diversificadores","tickers":{"BNY":"BNY (Bank of New York Mellon)","BRK-B":"Berkshire Hathaway B","V":"Visa","JNJ":"Johnson & Johnson","XLV":"Health Care Select Sector SPDR"}},
+  {"id":"chile","nombre":"Chile","tickers":{"ECH":"iShares MSCI Chile ETF","CHILE.SN":"Banco de Chile","SQM-B.SN":"SQM serie B"}},
+  {"id":"contexto","nombre":"Contexto","tickers":{"^GSPC":"S&P 500","^NDX":"Nasdaq 100","^VIX":"VIX (volatilidad)","CLP=X":"Dólar en pesos (USD/CLP)","CL=F":"Petróleo WTI","^IPSA":"IPSA (Chile)"}}
+ ]
+}

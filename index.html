@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resumen de mercados</title>
+<!--
+=====================================================================
+ PANEL DE MERCADO — un solo archivo (index.html)
+
+ USO LOCAL
+   El navegador bloquea fetch() sobre file://. Si ves el aviso
+   "No se pudo cargar datos.json", sirve la carpeta con:
+       python3 -m http.server 8000
+   y abre http://localhost:8000/
+
+ ARCHIVOS (misma carpeta)
+   datos.json              Obligatorio. Lo genera fetch.py.
+   contexto.json           Opcional. Lo escribe la tarea diaria. Si no existe
+                           (o falla), las secciones de contenido muestran
+                           "Pendiente de la tarea diaria". Nunca se inventa texto.
+   portafolio_privado.json Opcional y privado (gitignored). Si no existe, la
+                           sección Portafolio NO se muestra ni se menciona.
+
+ ESQUEMA de contexto.json (todos los campos opcionales)
+   {
+     "titulares":  [ { "texto": "...", "fuente": "Nombre medio", "url": "https://..." } ],   // se muestran hasta 3
+     "contexto":   [ { "texto": "...", "fuente": "Nombre medio", "url": "https://..." } ],   // contexto del día con fuentes
+     "comprar_hoy": { "texto": "..." },                    // respuesta a "¿Comprar hoy antes del cierre?"
+     "ideas":      [ { "ticker": "NVDA", "texto": "..." } ] // ideas para investigar (ticker puede estar en datos.json o no)
+   }
+   Solo se aceptan URLs http(s). Todo el texto se inserta como texto plano.
+
+ ESQUEMA de portafolio_privado.json
+   {
+     "resumen":   { "total_usd": 0, "total_clp": 0, "efectivo_usd": 0, ... },  // cualquier clave numérica se muestra
+     "posiciones": [ { "ticker","cantidad","costo_usd","valor_usd",
+                       "ganancia_usd","ganancia_pct","peso_pct" } ]
+   }
+=====================================================================
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{
+  --bg:#0a1a1c; --card:#102629; --border:#1c3e42; --text:#e4f1ef;
+  --muted:#8fb0ac; --pos:#2dd4bf; --amber:#f5b041; --neg:#f87171;
+  --sans:'Space Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15px;line-height:1.45;overflow-x:hidden}
+.wrap{max-width:1180px;margin:0 auto;padding:0 16px 96px}
+header.top{padding:20px 0 12px;border-bottom:1px solid var(--border);margin-bottom:20px}
+h1{margin:0 0 4px;font-size:1.6rem;letter-spacing:-.02em}
+h2{margin:32px 0 12px;font-size:1.15rem;letter-spacing:-.01em}
+h3{margin:0 0 8px;font-size:1rem}
+.meta{color:var(--muted);font-family:var(--mono);font-size:.78rem;overflow-wrap:anywhere}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;min-width:0}
+.grid{display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:800px){.grid.c2{grid-template-columns:1fr 1fr}.grid.c3{grid-template-columns:repeat(3,1fr)}}
+.pos{color:var(--pos)}.neg{color:var(--neg)}.amb{color:var(--amber)}.mut{color:var(--muted)}
+.mono{font-family:var(--mono)}
+.pend{color:var(--amber);font-style:italic}
+a{color:var(--pos)}
+.src{font-size:.8rem;color:var(--muted)}
+ul.lista{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+ul.lista li{overflow-wrap:anywhere}
+.err{border-color:var(--neg);color:var(--text)}
+.err code{background:#0a1a1c;padding:2px 6px;border-radius:4px;font-family:var(--mono)}
+/* tablas */
+.cat{margin-bottom:16px}
+.cat h3{padding:0 2px}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--border);border-radius:12px;background:var(--card)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:.88rem}
+th,td{padding:9px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--border)}
+tr:last-child td{border-bottom:0}
+th{font-weight:500;color:var(--muted);font-size:.74rem;text-transform:uppercase;letter-spacing:.04em}
+td.num,th.num{font-family:var(--mono)}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--card);z-index:1;min-width:150px;max-width:200px}
+td:first-child{white-space:normal}
+.tk{display:flex;gap:8px;align-items:flex-start}
+.tk input{margin-top:4px;accent-color:#2dd4bf;width:16px;height:16px;flex:none}
+.tk button{all:unset;cursor:pointer;display:block;min-width:0}
+.tk button:focus-visible{outline:2px solid var(--pos);outline-offset:2px}
+.tk b{font-family:var(--mono);font-size:.9rem}
+.tk b:hover{color:var(--pos)}
+.tk small{display:block;color:var(--muted);font-size:.72rem;line-height:1.25}
+.nd{color:var(--muted);font-style:italic;font-size:.78rem;cursor:help}
+/* BNY */
+.big{font-family:var(--mono);font-size:1.9rem;font-weight:700}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin:12px 0}
+.kv div{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.kv span{display:block;font-family:var(--mono);font-size:.95rem;color:var(--text);text-transform:none;letter-spacing:0}
+.divs{display:flex;flex-wrap:wrap;gap:8px}
+.divs span{border:1px solid var(--border);border-radius:8px;padding:4px 8px;font-family:var(--mono);font-size:.78rem}
+/* rankings */
+.rk{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.rk li{display:flex;justify-content:space-between;gap:8px;font-family:var(--mono);font-size:.85rem}
+.rk button{all:unset;cursor:pointer}
+.rk button:hover{color:var(--pos)}
+.rk h4{margin:10px 0 4px;font-family:var(--sans);font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.btn{background:transparent;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 12px;font:500 .82rem var(--sans);cursor:pointer;min-height:34px}
+.btn:hover{border-color:var(--pos)}
+.btn.on{background:var(--pos);color:#06201c;border-color:var(--pos)}
+.btn:focus-visible{outline:2px solid var(--pos);outline-offset:2px}
+.chartbox{position:relative;height:300px}
+/* modal */
+#modal{position:fixed;inset:0;background:rgba(3,10,11,.82);display:none;z-index:50;overflow-y:auto;padding:12px}
+#modal.open{display:block}
+.panel{max-width:980px;margin:0 auto;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:16px}
+.ph{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ph .x{font-size:1.4rem;line-height:1;padding:4px 10px}
+#mTitulo{font-weight:700;font-size:1.15rem;overflow-wrap:anywhere}
+#mSub{font-family:var(--mono);font-size:.95rem}
+.ranges{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+#mChart{position:relative;height:340px}
+@media(max-width:600px){#mChart{height:300px}}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.chip{border:1px solid var(--border);border-radius:999px;padding:3px 6px 3px 10px;font:500 .78rem var(--mono);display:inline-flex;gap:6px;align-items:center}
+.chip i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.chip button{all:unset;cursor:pointer;color:var(--muted);padding:0 4px}
+select{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px;font:.8rem var(--sans);max-width:100%}
+#cmpBar{position:fixed;left:0;right:0;bottom:0;background:#0d2124;border-top:1px solid var(--border);padding:10px 16px;display:none;gap:8px;justify-content:center;align-items:center;z-index:40;flex-wrap:wrap}
+#cmpBar.show{display:flex}
+footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:.85rem;text-align:center}
+.hint{color:var(--muted);font-size:.8rem;margin:0 0 10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Resumen de mercados</h1>
+    <div class="meta" id="hora">Cargando datos…</div>
+  </header>
+
+  <div id="errDatos" class="card err" hidden></div>
+
+  <main id="app" hidden>
+    <section id="sTitulares"><h2>Titulares</h2><div class="grid c3" id="titulares"></div></section>
+    <section><h2>Contexto del día</h2><div class="card" id="contexto"></div></section>
+    <section><h2>¿Comprar hoy antes del cierre?</h2><div class="card" id="comprar"></div></section>
+    <section><h2>BNY</h2><div class="card" id="bny"></div></section>
+    <section><h2>Ideas para investigar</h2><div class="card" id="ideas"></div></section>
+
+    <section id="sPortafolio" hidden><h2>Portafolio</h2><div class="card" id="portafolio"></div></section>
+
+    <section>
+      <h2>Mercado por categoría</h2>
+      <p class="hint">Toca un ticker para ver su gráfico. Marca las casillas para comparar varios en % de crecimiento.</p>
+      <div id="tablas"></div>
+    </section>
+
+    <section>
+      <h2>Rankings</h2>
+      <p class="hint">Excluye la categoría Contexto (índices, divisas, VIX, petróleo).</p>
+      <div class="grid c3" id="rankings"></div>
+    </section>
+
+    <section>
+      <h2>Rendimiento promedio por categoría</h2>
+      <div class="card">
+        <div class="tabs" id="avgTabs"></div>
+        <div class="chartbox"><canvas id="avgChart" aria-label="Rendimiento promedio por categoría" role="img"></canvas></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>Información general, no asesoría financiera. Las rentabilidades pasadas no aseguran las futuras.</footer>
+</div>
+
+<div id="cmpBar"><span id="cmpTxt" class="mono"></span><button class="btn on" id="cmpGo">Comparar</button><button class="btn" id="cmpClr">Limpiar</button></div>
+
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitulo">
+  <div class="panel">
+    <div class="ph">
+      <div><div id="mTitulo"></div><div id="mSub"></div></div>
+      <button class="btn x" id="mClose" aria-label="Cerrar">×</button>
+    </div>
+    <div class="ranges" id="mRanges"></div>
+    <div id="mChart"><canvas id="mCanvas"></canvas></div>
+    <div class="chips" id="mChips"></div>
+    <div class="meta" id="mNota" style="margin-top:8px"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+const TZ = 'America/Santiago';
+const COLS = [['pct_hoy','Hoy'],['pct_semana','Semana'],['pct_mes','Mes'],['pct_3m','3M'],['pct_ytd','Año en curso'],['pct_bajo_max52','% bajo máx 52s']];
+const RANGOS = ['1D','1S','1M','3M','Año','1A','2A'];
+const PALETA = ['#2dd4bf','#f5b041','#60a5fa','#f472b6','#a78bfa','#fb923c','#a3e635','#e879f9'];
+const MAX_CMP = 8;
+const $ = id => document.getElementById(id);
+let D = null;               // datos.json
+const sel = new Set();      // tickers seleccionados para comparar
+let chart = null, avgChart = null;
+const M = { sym:null, rango:'1M', modo:'single', cmp:[] };
+
+// ---------- utilidades ----------
+function el(tag, props, ...kids){
+  const e = document.createElement(tag);
+  if (props) for (const [k,v] of Object.entries(props)){
+    if (k === 'class') e.className = v;
+    else if (k === 'text') e.textContent = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids) if (c != null) e.append(c.nodeType ? c : document.createTextNode(c));
+  return e;
+}
+const nf = (n, d=2) => n.toLocaleString('es-CL',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fmtPct = p => (p>=0?'+':'') + nf(p) + '%';
+const cls = p => p>0 ? 'pos' : p<0 ? 'neg' : 'mut';
+const okUrl = u => typeof u === 'string' && /^https?:\/\//i.test(u);
+function fmtPrecio(t, sym){
+  if (t.precio == null) return null;
+  const d = t.precio >= 1000 ? 0 : 2;
+  const pref = (t.moneda === 'USD' && !sym.startsWith('^')) ? 'US$ ' : '';
+  const suf = (t.moneda === 'CLP' && !sym.startsWith('^')) ? ' CLP' : '';
+  return pref + nf(t.precio, d) + suf;
+}
+function fmtHora(iso){
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso);
+  return new Intl.DateTimeFormat('es-CL',{timeZone:TZ,dateStyle:'medium',timeStyle:'short'}).format(d);
+}
+const fmtDia = ms => new Intl.DateTimeFormat('es-CL',{timeZone:TZ,day:'2-digit',month:'short'}).format(ms);
+const fmtDiaAnio = ms => new Intl.DateTimeFormat('es-CL',{timeZone:TZ,day:'2-digit',month:'short',year:'2-digit'}).format(ms);
+const fmtMesAnio = ms => new Intl.DateTimeFormat('es-CL',{timeZone:TZ,month:'short',year:'2-digit'}).format(ms);
+const fmtHM = ms => new Intl.DateTimeFormat('es-CL',{timeZone:TZ,hour:'2-digit',minute:'2-digit',hour12:false}).format(ms);
+const fmtFull = ms => new Intl.DateTimeFormat('es-CL',{timeZone:TZ,day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}).format(ms);
+const motivoCorto = m => !m ? 'sin dato' : m.split(' (')[0];
+function celdaPct(t, key){
+  const v = t[key];
+  if (t.estado !== 'ok' || v == null){
+    const why = t.motivo || 'Sin dato disponible';
+    return el('td',{class:'num'}, el('span',{class:'nd',title:why,text:'sin dato'}));
+  }
+  return el('td',{class:'num '+(key==='pct_bajo_max52' ? 'amb' : cls(v)),text:fmtPct(v)});
+}
+async function cargarJSON(ruta){
+  const r = await fetch(ruta, {cache:'no-store'});
+  if (!r.ok) throw new Error(ruta+' '+r.status);
+  return r.json();
+}
+const catOk = id => id !== 'contexto';
+
+// ---------- secciones de contexto ----------
+function pendiente(){ return el('p',{class:'pend',text:'Pendiente de la tarea diaria'}); }
+function fuenteLink(it){
+  if (!it.fuente && !okUrl(it.url)) return null;
+  const s = el('div',{class:'src'},'Fuente: ');
+  if (okUrl(it.url)) s.append(el('a',{href:it.url,target:'_blank',rel:'noopener noreferrer',text:it.fuente || it.url}));
+  else s.append(it.fuente);
+  return s;
+}
+function pintarContexto(C){
+  const tit = $('titulares'), ctx = $('contexto'), cmp = $('comprar'), ide = $('ideas');
+  [tit,ctx,cmp,ide].forEach(n => n.replaceChildren());
+  const arr = k => (C && Array.isArray(C[k]) ? C[k].filter(x => x && typeof x.texto === 'string' && x.texto.trim()) : []);
+  const ts = arr('titulares').slice(0,3);
+  if (ts.length) ts.forEach(t => tit.append(el('div',{class:'card'}, el('div',{text:t.texto}), fuenteLink(t))));
+  else tit.append(el('div',{class:'card'}, pendiente()));
+  const cs = arr('contexto');
+  if (cs.length) ctx.append(el('ul',{class:'lista'}, ...cs.map(c => el('li',null, c.texto, fuenteLink(c)))));
+  else ctx.append(pendiente());
+  const ch = C && C.comprar_hoy && typeof C.comprar_hoy.texto === 'string' && C.comprar_hoy.texto.trim();
+  if (ch) cmp.append(el('p',{style:'margin:0',text:C.comprar_hoy.texto}));
+  else cmp.append(pendiente());
+  const ids = (C && Array.isArray(C.ideas) ? C.ideas : []).filter(x => x && x.ticker && x.texto);
+  if (ids.length) ide.append(el('ul',{class:'lista'}, ...ids.map(i => {
+    const t = D.tickers[i.ticker];
+    const nombre = t ? el('button',{class:'btn',onclick:()=>abrir(i.ticker),text:i.ticker}) : el('b',{class:'mono',text:i.ticker});
+    return el('li',null, nombre, ' ', i.texto);
+  })));
+  else ide.append(pendiente());
+}
+
+// ---------- BNY ----------
+function pintarBNY(){
+  const box = $('bny'); box.replaceChildren();
+  const t = D.tickers['BNY'];
+  if (!t){ box.append(el('p',{class:'nd',text:'BNY no está en datos.json'})); return; }
+  if (t.estado !== 'ok'){ box.append(el('p',{class:'nd',title:t.motivo||'',text:'sin dato: '+motivoCorto(t.motivo)})); return; }
+  box.append(el('div',{class:'big'}, fmtPrecio(t,'BNY'), ' ', el('span',{class:cls(t.pct_hoy),style:'font-size:1rem',text:t.pct_hoy!=null?fmtPct(t.pct_hoy):''})));
+  const kv = el('div',{class:'kv'});
+  const add = (l, v, c) => kv.append(el('div',null,l,el('span',{class:c||''},v)));
+  for (const [k,l] of COLS){
+    const v = t[k];
+    add(l, v==null ? 'sin dato' : fmtPct(v), v==null ? 'nd' : (k==='pct_bajo_max52'?'amb':cls(v)));
+  }
+  if (t.max52 != null) add('Máx 52s', nf(t.max52));
+  box.append(kv);
+  box.append(el('button',{class:'btn',onclick:()=>abrir('BNY'),text:'Ver gráfico'}));
+  box.append(el('h3',{style:'margin-top:16px',text:'Dividendos recientes (por acción, USD)'}));
+  const dv = D.dividendos_bny;
+  if (Array.isArray(dv) && dv.length){
+    box.append(el('div',{class:'divs'}, ...dv.slice(-6).reverse().map(d => el('span',null, d.fecha+' · $'+nf(d.monto,3)))));
+  } else {
+    box.append(el('p',{class:'nd',title:(dv&&dv.motivo)||'',text:'sin dato'+(dv&&dv.motivo?': '+dv.motivo:'')}));
+  }
+}
+
+// ---------- tablas ----------
+function pintarTablas(){
+  const root = $('tablas'); root.replaceChildren();
+  for (const c of D.categorias){
+    const tbl = el('table');
+    tbl.append(el('thead',null, el('tr',null, el('th',{text:'Ticker'}), el('th',{class:'num',text:'Precio'}), ...COLS.map(([,l]) => el('th',{class:'num',text:l})))));
+    const tb = el('tbody');
+    for (const sym of c.tickers){
+      const t = D.tickers[sym]; if (!t) continue;
+      const ok = t.estado === 'ok';
+      const cb = el('input',{type:'checkbox','aria-label':'Comparar '+sym,onchange:e => toggleSel(sym, e.target.checked)});
+      cb.dataset.sym = sym;
+      if (sel.has(sym)) cb.checked = true;
+      if (!(D.diario[sym] || D.intradia[sym])) cb.disabled = true;
+      const btn = el('button',{onclick:()=>abrir(sym),title:'Ver gráfico de '+sym}, el('b',{text:sym}),
+        el('small',{text: ok ? t.nombre : t.nombre+' · '+motivoCorto(t.motivo)}));
+      const tr = el('tr',null, el('td',null, el('div',{class:'tk'}, cb, btn)));
+      if (ok){
+        tr.append(el('td',{class:'num',text:fmtPrecio(t,sym)}));
+      } else {
+        tr.append(el('td',{class:'num'}, el('span',{class:'nd',title:t.motivo||'Sin dato',text:'sin dato'})));
+      }
+      for (const [k] of COLS) tr.append(celdaPct(t,k));
+      tb.append(tr);
+    }
+    tbl.append(tb);
+    root.append(el('div',{class:'cat'}, el('h3',{text:c.nombre}), el('div',{class:'tw'}, tbl)));
+  }
+}
+function toggleSel(sym, on){
+  if (on){
+    if (sel.size >= MAX_CMP){ document.querySelectorAll('input[data-sym="'+CSS.escape(sym)+'"]').forEach(i => i.checked=false); alert('Máximo '+MAX_CMP+' tickers para comparar.'); return; }
+    sel.add(sym);
+  } else sel.delete(sym);
+  document.querySelectorAll('input[data-sym="'+CSS.escape(sym)+'"]').forEach(i => i.checked = on);
+  actualizarBarra();
+}
+function actualizarBarra(){
+  $('cmpBar').classList.toggle('show', sel.size > 0 && !$('modal').classList.contains('open'));
+  $('cmpTxt').textContent = sel.size + ' seleccionado' + (sel.size===1?'':'s');
+  $('cmpGo').disabled = sel.size < 1;
+}
+
+// ---------- rankings ----------
+function pintarRankings(){
+  const root = $('rankings'); root.replaceChildren();
+  const base = Object.entries(D.tickers).filter(([,t]) => t.estado==='ok' && catOk(t.categoria));
+  for (const [k,titulo] of [['pct_hoy','Hoy'],['pct_semana','Semana'],['pct_mes','Mes']]){
+    const l = base.filter(([,t]) => t[k] != null).sort((a,b) => b[1][k]-a[1][k]);
+    const li = ([s,t]) => el('li',null, el('button',{onclick:()=>abrir(s),text:s}), el('span',{class:cls(t[k]),text:fmtPct(t[k])}));
+    const card = el('div',{class:'card'}, el('h3',{text:titulo}));
+    if (!l.length) card.append(el('p',{class:'nd',text:'sin dato'}));
+    else {
+      card.append(el('h4',{text:'Mejores'}), el('ul',{class:'rk'}, ...l.slice(0,5).map(li)));
+      card.append(el('h4',{text:'Peores'}), el('ul',{class:'rk'}, ...l.slice(-5).reverse().map(li)));
+    }
+    root.append(card);
+  }
+}
+function pintarPromedios(k){
+  const tabs = $('avgTabs'); tabs.replaceChildren();
+  for (const [kk,l] of COLS.slice(0,5)) tabs.append(el('button',{class:'btn'+(kk===k?' on':''),onclick:()=>pintarPromedios(kk),text:l}));
+  const filas = [];
+  for (const c of D.categorias){
+    if (!catOk(c.id)) continue;
+    const v = c.tickers.map(s => D.tickers[s]).filter(t => t && t.estado==='ok' && t[k]!=null).map(t => t[k]);
+    if (v.length) filas.push([c.nombre, v.reduce((a,b)=>a+b,0)/v.length, v.length]);
+  }
+  filas.sort((a,b) => b[1]-a[1]);
+  if (avgChart) avgChart.destroy();
+  $('avgChart').parentElement.style.height = Math.max(220, filas.length*38+60)+'px';
+  avgChart = new Chart($('avgChart'),{
+    type:'bar',
+    data:{labels:filas.map(f=>f[0]),datasets:[{data:filas.map(f=>+f[1].toFixed(3)),backgroundColor:filas.map(f=>f[1]>=0?'#2dd4bf':'#f87171'),borderRadius:4}]},
+    options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c => ' '+fmtPct(c.parsed.x)+' (promedio de '+filas[c.dataIndex][2]+' tickers)'}}},
+      scales:{x:{ticks:{color:'#8fb0ac',callback:v=>v+'%'},grid:{color:'#1c3e42'}},y:{ticks:{color:'#e4f1ef'},grid:{display:false}}}}
+  });
+}
+
+// ---------- series ----------
+function serieDiario(sym){
+  return (D.diario[sym] || []).map(([f,c]) => [Date.parse(f+'T12:00:00Z'), c, f]);
+}
+// Devuelve {pts:[[ms,valor]], base:valor, intradia:bool} o null
+function obtenerSerie(sym, rango){
+  if (rango === '1D' || rango === '1S'){
+    const raw = D.intradia[sym];
+    if (!raw || raw.length < 2) return null;
+    let pts = raw.map(([s,p]) => [s*1000, p]);
+    let base = pts[0][1];
+    if (rango === '1D'){
+      let i = pts.length-1;
+      while (i>0 && pts[i][0]-pts[i-1][0] <= 4*3600*1000) i--;
+      pts = pts.slice(i);
+      const dia = new Date(pts[pts.length-1][0]).toISOString().slice(0,10);
+      const prev = (D.diario[sym]||[]).filter(([f]) => f < dia);
+      if (prev.length) base = prev[prev.length-1][1];
+      else base = pts[0][1];
+    }
+    return {pts, base, intradia:true};
+  }
+  const dia = serieDiario(sym);
+  if (dia.length < 2) return null;
+  const ult = new Date(dia[dia.length-1][0]);
+  let corte;
+  if (rango === '2A') corte = -Infinity;
+  else if (rango === 'Año') corte = Date.UTC(ult.getUTCFullYear()-1, 11, 31, 12);
+  else if (rango === '1A') corte = Date.UTC(ult.getUTCFullYear()-1, ult.getUTCMonth(), ult.getUTCDate(), 12);
+  else { const m = rango==='1M'?1:3; corte = Date.UTC(ult.getUTCFullYear(), ult.getUTCMonth()-m, ult.getUTCDate(), 12); }
+  let i = dia.findIndex(p => p[0] >= corte);
+  if (i < 0) return null;
+  if (i > 0 && dia[i][0] > corte) i--;   // punto base: último cierre <= corte
+  const pts = dia.slice(i).map(p => [p[0], p[1]]);
+  if (pts.length < 2) return null;
+  return {pts, base:pts[0][1], intradia:false};
+}
+
+// ---------- modal / gráfico ----------
+const crosshair = {
+  id:'crosshair',
+  afterDatasetsDraw(ch){
+    const a = ch.tooltip && ch.tooltip.getActiveElements ? ch.tooltip.getActiveElements() : [];
+    if (!a.length) return;
+    const x = a[0].element.x, {top,bottom} = ch.chartArea, c = ch.ctx;
+    c.save(); c.beginPath(); c.moveTo(x,top); c.lineTo(x,bottom);
+    c.lineWidth = 1; c.strokeStyle = 'rgba(228,241,239,.45)'; c.setLineDash([4,3]); c.stroke(); c.restore();
+  }
+};
+function abrir(sym){
+  M.sym = sym; M.modo = 'single'; M.cmp = []; M.rango = M.rango || '1M';
+  mostrarModal();
+}
+function abrirComparar(){
+  if (!sel.size) return;
+  M.modo = 'compare'; M.cmp = [...sel]; M.sym = null;
+  mostrarModal();
+}
+function mostrarModal(){
+  $('modal').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  actualizarBarra();
+  pintarModal();
+}
+function cerrar(){
+  $('modal').classList.remove('open');
+  document.body.style.overflow = '';
+  if (chart){ chart.destroy(); chart = null; }
+  actualizarBarra();
+}
+function pintarModal(){
+  const rg = $('mRanges'); rg.replaceChildren();
+  for (const r of RANGOS) rg.append(el('button',{class:'btn'+(r===M.rango?' on':''),'data-r':r,onclick:()=>{M.rango=r;pintarModal();},text:r}));
+  rg.append(el('button',{class:'btn'+(M.modo==='compare'?' on':''),id:'mModo',style:'margin-left:auto',onclick:()=>{
+    if (M.modo === 'single'){ M.modo='compare'; M.cmp = [M.sym, ...[...sel].filter(s=>s!==M.sym)].slice(0,MAX_CMP); }
+    else { M.modo='single'; M.sym = M.cmp[0] || M.sym; }
+    pintarModal();
+  },text:'Comparar'}));
+  if (M.modo === 'single') pintarSingle(); else pintarCompare();
+}
+function baseOpts(){
+  return {responsive:true,maintainAspectRatio:false,animation:false,
+    interaction:{mode:'index',intersect:false},
+    plugins:{legend:{display:false}},
+    scales:{y:{ticks:{color:'#8fb0ac'},grid:{color:'#1c3e42'}}}};
+}
+function pintarSingle(){
+  const sym = M.sym, t = D.tickers[sym] || {};
+  $('mTitulo').textContent = sym + ' · ' + (t.nombre || '');
+  $('mChips').replaceChildren();
+  const s = obtenerSerie(sym, M.rango);
+  if (chart){ chart.destroy(); chart = null; }
+  if (!s){
+    $('mSub').textContent = '';
+    $('mNota').textContent = 'sin dato para ' + M.rango + (t.motivo ? ': '+t.motivo : '');
+    return;
+  }
+  const ult = s.pts[s.pts.length-1][1];
+  const ch = (ult/s.base-1)*100;
+  const col = ult >= s.base ? '#2dd4bf' : '#f87171';
+  $('mSub').replaceChildren(nf(ult), ' ', el('span',{class:ch>=0?'pos':'neg',text:fmtPct(ch)+' en '+M.rango}));
+  $('mNota').textContent = (s.intradia ? 'Datos cada 5 min · ' : 'Cierres diarios · ') + 'hora de Chile · % vs ' + (M.rango==='1D' ? 'cierre anterior' : 'inicio del rango');
+  const ctx = $('mCanvas').getContext('2d');
+  const g = ctx.createLinearGradient(0,0,0,340);
+  g.addColorStop(0, col+'55'); g.addColorStop(1, col+'00');
+  const labels = s.pts.map(p => String(p[0]));
+  const o = baseOpts();
+  o.scales.x = {type:'category',ticks:{color:'#8fb0ac',maxRotation:0,autoSkip:true,maxTicksLimit:6,
+    callback(v){ const ms = +this.getLabelForValue(v); return fmtEje(ms, M.rango, s.intradia); }},grid:{display:false}};
+  o.scales.y.grace = '5%';
+  o.plugins.tooltip = {mode:'index',intersect:false,displayColors:false,callbacks:{
+    title:items => { const ms = +labels[items[0].dataIndex]; return s.intradia ? fmtFull(ms) : fmtDiaAnio(ms); },
+    label:c => nf(c.parsed.y)+'  ('+fmtPct((c.parsed.y/s.base-1)*100)+')'}};
+  chart = new Chart(ctx,{type:'line',plugins:[crosshair],
+    data:{labels,datasets:[{data:s.pts.map(p=>p[1]),borderColor:col,backgroundColor:g,fill:true,borderWidth:2,pointRadius:0,pointHoverRadius:5,pointHoverBackgroundColor:col,tension:0}]},
+    options:o});
+}
+function fmtEje(ms, rango, intra){
+  if (intra) return rango==='1D' ? fmtHM(ms) : fmtDia(ms);
+  if (rango==='1A' || rango==='2A') return fmtMesAnio(ms);
+  return fmtDia(ms);
+}
+function pintarCompare(){
+  $('mTitulo').textContent = 'Comparación (% desde el inicio del rango)';
+  $('mSub').textContent = '';
+  const chips = $('mChips'); chips.replaceChildren();
+  M.cmp.forEach((sym,i) => chips.append(el('span',{class:'chip'}, el('i',{style:'background:'+PALETA[i%PALETA.length]}), sym,
+    el('button',{'aria-label':'Quitar '+sym,onclick:()=>{M.cmp.splice(i,1); if(!M.cmp.length){cerrar();return;} pintarModal();},text:'×'}))));
+  const add = el('select',{'aria-label':'Agregar ticker',onchange:e=>{ if(e.target.value && M.cmp.length<MAX_CMP && !M.cmp.includes(e.target.value)) M.cmp.push(e.target.value); pintarModal(); }});
+  add.append(el('option',{value:'',text:'+ agregar ticker'}));
+  for (const [s,t] of Object.entries(D.tickers)) if ((D.diario[s]||D.intradia[s]) && !M.cmp.includes(s)) add.append(el('option',{value:s,text:s+' · '+t.nombre}));
+  chips.append(add);
+  if (chart){ chart.destroy(); chart = null; }
+  const sets = [], faltan = [];
+  let intra = false;
+  M.cmp.forEach((sym,i) => {
+    const s = obtenerSerie(sym, M.rango);
+    if (!s){ faltan.push(sym); return; }
+    intra = s.intradia;
+    const col = PALETA[i%PALETA.length];
+    sets.push({label:sym,data:s.pts.map(p=>({x:p[0],y:(p[1]/s.base-1)*100})),borderColor:col,backgroundColor:col,borderWidth:2,pointRadius:0,pointHoverRadius:4,tension:0});
+  });
+  $('mNota').textContent = (intra?'Datos cada 5 min · ':'Cierres diarios · ') + 'hora de Chile' + (faltan.length ? ' · sin dato para '+M.rango+': '+faltan.join(', ') : '');
+  if (!sets.length) return;
+  const o = baseOpts();
+  o.interaction = {mode:'x',intersect:false};
+  o.plugins.legend = {display:false};
+  o.scales.x = {type:'linear',ticks:{color:'#8fb0ac',maxRotation:0,maxTicksLimit:6,callback:v=>fmtEje(v,M.rango,intra)},grid:{display:false}};
+  o.scales.y.ticks.callback = v => v+'%';
+  o.plugins.tooltip = {mode:'x',intersect:false,itemSort:(a,b)=>b.parsed.y-a.parsed.y,callbacks:{
+    title:items => intra ? fmtFull(items[0].parsed.x) : fmtDiaAnio(items[0].parsed.x),
+    label:c => ' '+c.dataset.label+'  '+fmtPct(c.parsed.y)}};
+  chart = new Chart($('mCanvas').getContext('2d'),{type:'line',plugins:[crosshair],data:{datasets:sets},options:o});
+}
+
+// ---------- portafolio (solo si existe portafolio_privado.json) ----------
+function usd(n){ return 'US$ '+nf(n,0); }
+function pintarPortafolio(P){
+  const box = $('portafolio'); box.replaceChildren();
+  const r = P.resumen || {};
+  const kv = el('div',{class:'kv'});
+  for (const [k,v] of Object.entries(r)){
+    if (typeof v !== 'number') continue;
+    const l = k.replace(/_usd$/,' (USD)').replace(/_clp$/,' (CLP)').replace(/_pct$/,' (%)').replace(/_/g,' ');
+    const txt = /_pct$/.test(k) ? nf(v)+'%' : /_clp$/.test(k) ? '$'+nf(v,0)+' CLP' : /_usd$/.test(k) ? usd(v) : nf(v);
+    kv.append(el('div',null,l,el('span',null,txt)));
+  }
+  box.append(kv);
+  const pos = Array.isArray(P.posiciones) ? P.posiciones : [];
+  if (pos.length){
+    const cols = [['ticker','Ticker'],['cantidad','Cantidad'],['costo_usd','Costo USD'],['valor_usd','Valor USD'],['ganancia_usd','Ganancia USD'],['ganancia_pct','Ganancia %'],['peso_pct','Peso %']];
+    const tbl = el('table',null, el('thead',null, el('tr',null, ...cols.map(([,l],i)=>el('th',{class:i?'num':'',text:l})))));
+    const tb = el('tbody');
+    for (const p of pos){
+      const tr = el('tr');
+      cols.forEach(([k],i) => {
+        const v = p[k];
+        if (i===0){ tr.append(el('td',null, D.tickers[v] ? el('button',{class:'btn',onclick:()=>abrir(v),text:v}) : el('b',{class:'mono',text:v}))); return; }
+        if (v == null){ tr.append(el('td',{class:'num'},el('span',{class:'nd',text:'sin dato'}))); return; }
+        const pct = k.endsWith('_pct');
+        const c = k.startsWith('ganancia') ? cls(v) : '';
+        tr.append(el('td',{class:'num '+c,text: pct ? (k==='ganancia_pct'?fmtPct(v):nf(v)+'%') : (k==='cantidad'? nf(v, Number.isInteger(v)?0:4) : nf(v))}));
+      });
+      tb.append(tr);
+    }
+    tbl.append(tb);
+    box.append(el('div',{class:'tw'},tbl));
+  }
+  $('sPortafolio').hidden = false;
+}
+
+// ---------- arranque ----------
+async function iniciar(){
+  try{
+    D = await cargarJSON('datos.json');
+    if (!D || !D.tickers || !D.categorias) throw new Error('formato inesperado');
+  } catch(e){
+    $('hora').textContent = 'Sin datos';
+    const b = $('errDatos'); b.hidden = false;
+    b.append(el('b',{text:'No se pudo cargar datos.json. '}),
+      'Si abriste este archivo con doble clic (file://), el navegador bloquea la lectura. Sirve la carpeta con ',
+      el('code',{text:'python3 -m http.server 8000'}), ' y abre ', el('code',{text:'http://localhost:8000/'}),
+      '. Detalle: '+e.message);
+    return;
+  }
+  const horas = Object.values(D.tickers).filter(t=>t.estado==='ok'&&t.hora_dato).map(t=>t.hora_dato).sort();
+  $('hora').textContent = 'Datos al ' + (horas.length ? fmtHora(horas[horas.length-1]) : 'sin dato') + ' (hora de Chile) · generado ' + fmtHora(D.generado_utc);
+  $('app').hidden = false;
+  pintarTablas(); pintarBNY(); pintarRankings();
+  if (window.Chart){
+    Chart.defaults.font.family = "'Space Grotesk',system-ui,sans-serif";
+    Chart.defaults.color = '#8fb0ac';
+    pintarPromedios('pct_hoy');
+  } else {
+    $('avgChart').parentElement.replaceChildren(el('p',{class:'nd',text:'No se pudo cargar Chart.js (sin conexión al CDN). Los gráficos no están disponibles.'}));
+  }
+  let C = null;
+  try { C = await cargarJSON('contexto.json'); } catch(e){ C = null; }
+  pintarContexto(C);
+  try { const P = await cargarJSON('portafolio_privado.json'); if (P && (P.resumen || P.posiciones)) pintarPortafolio(P); } catch(e){ /* sin portafolio: no se muestra nada */ }
+}
+$('mClose').addEventListener('click', cerrar);
+$('modal').addEventListener('click', e => { if (e.target === $('modal')) cerrar(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('modal').classList.contains('open')) cerrar(); });
+$('cmpGo').addEventListener('click', abrirComparar);
+$('cmpClr').addEventListener('click', () => { sel.clear(); document.querySelectorAll('input[data-sym]').forEach(i=>i.checked=false); actualizarBarra(); });
+actualizarBarra();
+iniciar();
+})();
+</script>
+</body>
+</html>
